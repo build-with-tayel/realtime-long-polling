@@ -6,6 +6,7 @@ using OrderTracker.Services.Orders;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddSingleton<OrderChangeWaiter>();
+builder.Services.AddSingleton<LongPollingMetrics>();
 builder.Services.AddSingleton<IOrderStore, InMemoryOrderStore>();
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
