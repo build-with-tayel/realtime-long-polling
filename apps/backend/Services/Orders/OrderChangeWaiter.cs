@@ -7,7 +7,10 @@ public sealed class OrderChangeWaiter
 {
     private readonly ConcurrentDictionary<string, OrderState> _states = new();
 
-    public Task<Order> WaitForChangeAsync(string orderId, long knownVersion)
+    public Task<Order> WaitForChangeAsync(
+        string orderId,
+        long knownVersion,
+        CancellationToken cancellationToken)
     {
         OrderState state = _states.GetOrAdd(orderId, static _ => new OrderState());
 
@@ -20,8 +23,17 @@ public sealed class OrderChangeWaiter
 
             var completion = new TaskCompletionSource<Order>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
+            var registration = new WaitRegistration(knownVersion, completion);
 
-            state.Waiters.Add(new WaitRegistration(knownVersion, completion));
+            state.Waiters.Add(registration);
+            registration.CancellationRegistration = cancellationToken.Register(
+                static callbackState =>
+                {
+                    var context = (CancellationContext)callbackState!;
+                    context.Owner.CancelWait(context.State, context.Registration, context.Token);
+                },
+                new CancellationContext(this, state, registration, cancellationToken));
+
             return completion.Task;
         }
     }
@@ -61,8 +73,25 @@ public sealed class OrderChangeWaiter
 
         foreach (WaitRegistration registration in released)
         {
+            registration.CancellationRegistration.Dispose();
             registration.Completion.TrySetResult(order);
         }
+    }
+
+    private void CancelWait(
+        OrderState state,
+        WaitRegistration registration,
+        CancellationToken cancellationToken)
+    {
+        lock (state.Gate)
+        {
+            if (!state.Waiters.Remove(registration))
+            {
+                return;
+            }
+        }
+
+        registration.Completion.TrySetCanceled(cancellationToken);
     }
 
     private sealed class OrderState
@@ -74,7 +103,20 @@ public sealed class OrderChangeWaiter
         public List<WaitRegistration> Waiters { get; } = [];
     }
 
-    private sealed record WaitRegistration(
-        long KnownVersion,
-        TaskCompletionSource<Order> Completion);
+    private sealed class WaitRegistration(
+        long knownVersion,
+        TaskCompletionSource<Order> completion)
+    {
+        public long KnownVersion { get; } = knownVersion;
+
+        public TaskCompletionSource<Order> Completion { get; } = completion;
+
+        public CancellationTokenRegistration CancellationRegistration { get; set; }
+    }
+
+    private sealed record CancellationContext(
+        OrderChangeWaiter Owner,
+        OrderState State,
+        WaitRegistration Registration,
+        CancellationToken Token);
 }
