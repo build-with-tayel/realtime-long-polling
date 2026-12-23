@@ -11,7 +11,7 @@ public static class CreateOrderEndpoint
         endpoints.MapPost("/orders", CreateOrder)
             .WithName("CreateOrder")
             .WithSummary("Create an order")
-            .WithDescription("Creates an order in the Placed state.")
+            .WithDescription("Creates an order in the Placed state with version 0 and returns its current snapshot.")
             .WithTags("Orders")
             .Produces<Order>(StatusCodes.Status201Created);
 

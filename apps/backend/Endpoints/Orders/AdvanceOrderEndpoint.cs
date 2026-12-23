@@ -11,7 +11,7 @@ public static class AdvanceOrderEndpoint
         endpoints.MapPost("/orders/{id}/advance", AdvanceOrder)
             .WithName("AdvanceOrder")
             .WithSummary("Advance an order")
-            .WithDescription("Moves an order to its next lifecycle state. Delivered orders remain delivered.")
+            .WithDescription("Moves an order to its next lifecycle state and increments its version. Delivered orders remain delivered.")
             .WithTags("Orders")
             .Produces<Order>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status404NotFound);
