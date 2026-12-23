@@ -28,7 +28,8 @@ public static class WaitForOrderEndpoint
         long afterVersion,
         HttpContext context,
         IOrderStore store,
-        OrderChangeWaiter changeWaiter)
+        OrderChangeWaiter changeWaiter,
+        LongPollingMetrics metrics)
     {
         if (!store.TryGet(id, out Order? order) || order is null)
         {
@@ -42,6 +43,8 @@ public static class WaitForOrderEndpoint
         using var waitCancellation = CancellationTokenSource.CreateLinkedTokenSource(
             timeout.Token,
             context.RequestAborted);
+        var outcome = LongPollingOutcome.Failed;
+        metrics.WaitStarted();
 
         try
         {
@@ -50,12 +53,23 @@ public static class WaitForOrderEndpoint
                 afterVersion,
                 waitCancellation.Token);
 
+            outcome = LongPollingOutcome.Updated;
             return TypedResults.Ok(changedOrder);
         }
         catch (OperationCanceledException) when (
             timeout.IsCancellationRequested && !context.RequestAborted.IsCancellationRequested)
         {
+            outcome = LongPollingOutcome.TimedOut;
             return TypedResults.NoContent();
+        }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            outcome = LongPollingOutcome.Cancelled;
+            throw;
+        }
+        finally
+        {
+            metrics.WaitEnded(outcome);
         }
     }
 }
