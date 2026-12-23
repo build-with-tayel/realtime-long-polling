@@ -14,10 +14,11 @@ public static class WaitForOrderEndpoint
         endpoints.MapGet("/orders/{id}/wait", WaitForOrderAsync)
             .WithName("WaitForOrder")
             .WithSummary("Wait for an order update")
-            .WithDescription("Returns immediately when the order is newer than afterVersion; otherwise holds the request until the order advances.")
+            .WithDescription("Returns immediately when the order is newer than afterVersion. Otherwise, it holds the request until the order advances or returns an empty 204 after 25 seconds; reconnect immediately after a 204.")
             .WithTags("Orders", "Long polling")
             .Produces<Order>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         return endpoints;
