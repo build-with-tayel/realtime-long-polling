@@ -7,6 +7,8 @@ namespace OrderTracker.Endpoints.Orders;
 
 public static class WaitForOrderEndpoint
 {
+    private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(25);
+
     public static IEndpointRouteBuilder MapWaitForOrderEndpoint(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/orders/{id}/wait", WaitForOrderAsync)
@@ -15,12 +17,13 @@ public static class WaitForOrderEndpoint
             .WithDescription("Returns immediately when the order is newer than afterVersion; otherwise holds the request until the order advances.")
             .WithTags("Orders", "Long polling")
             .Produces<Order>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         return endpoints;
     }
 
-    private static async Task<Results<Ok<Order>, ProblemHttpResult>> WaitForOrderAsync(
+    private static async Task<Results<Ok<Order>, NoContent, ProblemHttpResult>> WaitForOrderAsync(
         string id,
         long afterVersion,
         IOrderStore store,
@@ -34,7 +37,20 @@ public static class WaitForOrderEndpoint
                 detail: $"No order with ID '{id}' exists.");
         }
 
-        Order changedOrder = await changeWaiter.WaitForChangeAsync(id, afterVersion);
-        return TypedResults.Ok(changedOrder);
+        using var timeout = new CancellationTokenSource(WaitTimeout);
+
+        try
+        {
+            Order changedOrder = await changeWaiter.WaitForChangeAsync(
+                id,
+                afterVersion,
+                timeout.Token);
+
+            return TypedResults.Ok(changedOrder);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            return TypedResults.NoContent();
+        }
     }
 }
