@@ -8,7 +8,13 @@ namespace OrderTracker.Services.Orders;
 public sealed class InMemoryOrderStore : IOrderStore
 {
     private readonly ConcurrentDictionary<string, Order> _orders = new();
+    private readonly OrderChangeWaiter _changeWaiter;
     private long _nextId;
+
+    public InMemoryOrderStore(OrderChangeWaiter changeWaiter)
+    {
+        _changeWaiter = changeWaiter;
+    }
 
     public Order Create()
     {
@@ -24,6 +30,7 @@ public sealed class InMemoryOrderStore : IOrderStore
             throw new InvalidOperationException($"Could not create order {order.Id}.");
         }
 
+        _changeWaiter.Publish(order);
         return order;
     }
 
@@ -49,6 +56,7 @@ public sealed class InMemoryOrderStore : IOrderStore
 
             if (_orders.TryUpdate(id, updated, current))
             {
+                _changeWaiter.Publish(updated);
                 order = updated;
                 return true;
             }
