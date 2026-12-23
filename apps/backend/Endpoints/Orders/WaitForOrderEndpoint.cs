@@ -1,14 +1,14 @@
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Extensions.Options;
 using OrderTracker.Interfaces.Orders;
 using OrderTracker.Models.Orders;
+using OrderTracker.Options;
 using OrderTracker.Services.Orders;
 
 namespace OrderTracker.Endpoints.Orders;
 
 public static class WaitForOrderEndpoint
 {
-    private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(25);
-
     public static IEndpointRouteBuilder MapWaitForOrderEndpoint(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/orders/{id}/wait", WaitForOrderAsync)
@@ -30,7 +30,8 @@ public static class WaitForOrderEndpoint
         HttpContext context,
         IOrderStore store,
         OrderChangeWaiter changeWaiter,
-        LongPollingMetrics metrics)
+        LongPollingMetrics metrics,
+        IOptions<LongPollingOptions> options)
     {
         if (!store.TryGet(id, out Order? order) || order is null)
         {
@@ -40,7 +41,7 @@ public static class WaitForOrderEndpoint
                 detail: $"No order with ID '{id}' exists.");
         }
 
-        using var timeout = new CancellationTokenSource(WaitTimeout);
+        using var timeout = new CancellationTokenSource(options.Value.Timeout);
         using var waitCancellation = CancellationTokenSource.CreateLinkedTokenSource(
             timeout.Token,
             context.RequestAborted);

@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using OrderTracker.Endpoints.Orders;
 using OrderTracker.Interfaces.Orders;
 using OrderTracker.OpenApi;
+using OrderTracker.Options;
 using OrderTracker.Services.Orders;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -9,6 +10,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<OrderChangeWaiter>();
 builder.Services.AddSingleton<LongPollingMetrics>();
 builder.Services.AddSingleton<IOrderStore, InMemoryOrderStore>();
+builder.Services.Configure<LongPollingOptions>(
+    builder.Configuration.GetSection(LongPollingOptions.SectionName));
 builder.Services.AddOpenApi(options =>
     options.AddSchemaTransformer<ExampleSchemaTransformer>());
 builder.Services.ConfigureHttpJsonOptions(options =>

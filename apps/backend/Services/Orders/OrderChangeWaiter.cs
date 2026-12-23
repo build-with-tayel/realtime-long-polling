@@ -78,6 +78,19 @@ public sealed class OrderChangeWaiter
         }
     }
 
+    internal int GetActiveWaitCount(string orderId)
+    {
+        if (!_states.TryGetValue(orderId, out OrderState? state))
+        {
+            return 0;
+        }
+
+        lock (state.Gate)
+        {
+            return state.Waiters.Count;
+        }
+    }
+
     private void CancelWait(
         OrderState state,
         WaitRegistration registration,
