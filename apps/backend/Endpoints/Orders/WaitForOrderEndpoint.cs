@@ -26,6 +26,7 @@ public static class WaitForOrderEndpoint
     private static async Task<Results<Ok<Order>, NoContent, ProblemHttpResult>> WaitForOrderAsync(
         string id,
         long afterVersion,
+        HttpContext context,
         IOrderStore store,
         OrderChangeWaiter changeWaiter)
     {
@@ -38,17 +39,21 @@ public static class WaitForOrderEndpoint
         }
 
         using var timeout = new CancellationTokenSource(WaitTimeout);
+        using var waitCancellation = CancellationTokenSource.CreateLinkedTokenSource(
+            timeout.Token,
+            context.RequestAborted);
 
         try
         {
             Order changedOrder = await changeWaiter.WaitForChangeAsync(
                 id,
                 afterVersion,
-                timeout.Token);
+                waitCancellation.Token);
 
             return TypedResults.Ok(changedOrder);
         }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        catch (OperationCanceledException) when (
+            timeout.IsCancellationRequested && !context.RequestAborted.IsCancellationRequested)
         {
             return TypedResults.NoContent();
         }
