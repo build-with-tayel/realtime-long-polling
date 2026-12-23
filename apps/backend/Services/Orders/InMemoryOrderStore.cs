@@ -29,4 +29,32 @@ public sealed class InMemoryOrderStore : IOrderStore
 
     public bool TryGet(string id, out Order? order) =>
         _orders.TryGetValue(id, out order);
+
+    public bool TryAdvance(string id, out Order? order)
+    {
+        while (_orders.TryGetValue(id, out Order? current))
+        {
+            if (current.Status is OrderStatus.Delivered)
+            {
+                order = current;
+                return true;
+            }
+
+            var updated = current with
+            {
+                Status = current.Status + 1,
+                UpdatedAt = DateTimeOffset.UtcNow,
+                Version = current.Version + 1
+            };
+
+            if (_orders.TryUpdate(id, updated, current))
+            {
+                order = updated;
+                return true;
+            }
+        }
+
+        order = null;
+        return false;
+    }
 }
