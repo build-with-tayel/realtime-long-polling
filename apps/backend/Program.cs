@@ -1,4 +1,10 @@
+using OrderTracker.Interfaces.Orders;
+using OrderTracker.Services.Orders;
+
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddSingleton<IOrderStore, InMemoryOrderStore>();
+
 var app = builder.Build();
 
 app.MapGet("/health", () => TypedResults.Ok(new { status = "Healthy" }))
