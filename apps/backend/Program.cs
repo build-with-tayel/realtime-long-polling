@@ -19,6 +19,7 @@ app.MapGet("/health", () => TypedResults.Ok(new { status = "Healthy" }))
     .Produces(StatusCodes.Status200OK);
 
 app.MapCreateOrderEndpoint();
+app.MapGetOrderEndpoint();
 
 app.Run();
 
