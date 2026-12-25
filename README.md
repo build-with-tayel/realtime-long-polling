@@ -28,6 +28,106 @@ sequenceDiagram
     App->>API: GET /orders/id/wait?afterVersion=1
 ```
 
+## Run the demo locally
+
+### Prerequisites
+
+- .NET SDK 11.0.101 or a compatible 11.0 patch
+- Node.js 24 and npm
+- Expo Go on a compatible device or simulator, or a local development build
+
+### 1. Start the backend
+
+From the repository root:
+
+```bash
+dotnet run --project apps/backend/OrderTracker.csproj
+```
+
+Open [health](http://localhost:5062/health) and [Swagger](http://localhost:5062/swagger).
+
+### 2. Start the mobile app
+
+```bash
+cd apps/mobile
+cp .env.example .env.local
+npm ci
+npx expo start
+```
+
+Set `EXPO_PUBLIC_API_URL` in `.env.local` to the address your device can reach before starting Expo.
+
+| Client | API URL |
+|---|---|
+| iOS simulator | `http://localhost:5062` |
+| Android emulator | `http://10.0.2.2:5062` |
+| Physical device | `http://<computer-LAN-IP>:5062` |
+
+For a physical device, start the API with `dotnet run --project apps/backend/OrderTracker.csproj --urls http://0.0.0.0:5062` and use the same trusted local network.
+
+### 3. Track an order
+
+1. Tap **Create order**. The card starts at Placed, version 0, and **Waits sent** increases.
+2. Leave it unchanged for at least 25 seconds. **Timeouts** increases by one and the client immediately sends another wait.
+3. In Swagger, execute `POST /orders/{id}/advance` with the mobile card's ID.
+4. Watch the status, version, progress bar and **Updates** counter change as the held request completes.
+5. Advance twice more to reach Delivered. Waits for that order stop.
+
+### 4. Observe the HTTP behavior with curl
+
+Create a separate demo order and copy the returned ID:
+
+```bash
+curl -fsS -X POST http://localhost:5062/orders
+```
+
+Replace `ORD-0001` below with that ID and run this in one terminal:
+
+```bash
+curl -i --max-time 35 'http://localhost:5062/orders/ORD-0001/wait?afterVersion=0'
+```
+
+Before the timeout, advance the order from another terminal:
+
+```bash
+curl -fsS -X POST http://localhost:5062/orders/ORD-0001/advance
+```
+
+The first terminal receives `200 OK` with Preparing, version 1. Now wait again with the new version and leave the order unchanged:
+
+```bash
+curl -i --max-time 35 'http://localhost:5062/orders/ORD-0001/wait?afterVersion=1'
+```
+
+After approximately 25 seconds the response is `204 No Content`. Repeat the command and press Ctrl+C while it is pending to observe cancellation in the backend logs.
+
+### 5. Stop the demo
+
+Press Ctrl+C in the Expo and backend terminals when finished.
+
+## Video recording
+
+Show the mobile simulator, Swagger and backend logs together.
+
+1. Create an order and show the pending wait.
+2. Keep the order unchanged for 25 seconds so viewers can see a timeout and immediate reconnection.
+3. Advance the order in Swagger and show the immediate mobile progress update.
+4. Advance to Delivered and show that the counters stop increasing for that order.
+5. Compare the number of requests with the two-second short-polling demo.
+
+## Trade-offs
+
+| Benefit or cost | What it means in this demo |
+|---|---|
+| Low update latency | A pending request completes when the server observes a new version, subject to network and processing latency. |
+| Fewer idle requests | At a 25-second timeout, an unchanged active order sends about 2.4 waits per minute versus 30 two-second short polls, approximately 92% fewer requests. |
+| Concurrent connections | 1,000 idle tracked orders can occupy about 1,000 concurrent requests even though the timeout-driven request rate averages only 40 per second. |
+| Proxy timeouts | The wait duration must be below the shortest client, proxy or hosting request limit. Intermediaries can close a request early. |
+| Reconnection and errors | Successful updates and timeouts trigger immediate reconnection. Network failures surface an error in this demo; a production client needs bounded retry and backoff. |
+| Cancellation and state | Disconnects remove server waiters. The demo uses a single instance with in-memory state, so restarts lose orders and horizontal scaling requires shared state and notification. |
+
+The mobile counters show waits sent, timeouts and updates. For a single order that stays unchanged through one timeout and then advances three times to Delivered, expect **4 waits sent, 1 timeout and 3 updates** if each advance completes a separate wait. In the backend logs, active waits should return to zero after delivery or cancellation.
+
 ## Infrastructure
 
 The `infra/` directory defines isolated Azure dev, staging, and prod environments using Bicep. Each includes a Linux App Service on a single B1 instance with Always On, a health check, workspace-based Application Insights, and Log Analytics. The single instance keeps the in-memory order store and waiter registry together. The 25-second long-poll timeout fits within the approximately 240-second Linux App Service request limit.
