@@ -2,9 +2,22 @@
 
 This educational demo tracks an order through `Placed → Preparing → OnTheWay → Delivered` using long polling.
 
-Instead of asking for status on a fixed interval, the client opens a request that waits until the order changes or a timeout is reached. After receiving a response, the client immediately opens the next request.
+Long polling is a client-server communication pattern where the client sends a standard HTTP request and the server holds it open until new data becomes available or a timeout occurs. As soon as the client receives the response, it immediately opens the next request. This provides near-real-time updates over ordinary HTTP.
 
 This repository is the second implementation in the “Real-time from server to client” series. It keeps the same .NET API, Expo mobile experience, and order lifecycle as the short-polling demo so the communication techniques can be compared directly.
+
+## Real-time series
+
+Follow the same order-tracking demo across eight techniques.
+
+- [01 · Short polling](https://github.com/build-with-tayel/realtime-short-polling/blob/dev/README.md)
+- **02 · Long polling (current)**
+- [03 · Server-Sent Events](https://github.com/build-with-tayel/realtime-sse/blob/dev/README.md)
+- [04 · WebSockets](https://github.com/build-with-tayel/realtime-websockets/blob/dev/README.md)
+- [05 · SignalR](https://github.com/build-with-tayel/realtime-signalr/blob/dev/README.md)
+- [06 · Azure Web PubSub](https://github.com/build-with-tayel/realtime-managed-pubsub/blob/dev/README.md)
+- [07 · gRPC streaming](https://github.com/build-with-tayel/realtime-gRPC/blob/dev/README.md)
+- [08 · WebTransport](https://github.com/build-with-tayel/realtime-web-transport/blob/dev/README.md)
 
 ## How long polling works
 
@@ -117,16 +130,50 @@ Show the mobile simulator, Swagger and backend logs together.
 
 ## Trade-offs
 
-| Benefit or cost | What it means in this demo |
-|---|---|
-| Low update latency | A pending request completes when the server observes a new version, subject to network and processing latency. |
-| Fewer idle requests | At a 25-second timeout, an unchanged active order sends about 2.4 waits per minute versus 30 two-second short polls, approximately 92% fewer requests. |
-| Concurrent connections | 1,000 idle tracked orders can occupy about 1,000 concurrent requests even though the timeout-driven request rate averages only 40 per second. |
-| Proxy timeouts | The wait duration must be below the shortest client, proxy or hosting request limit. Intermediaries can close a request early. |
-| Reconnection and errors | Successful updates and timeouts trigger immediate reconnection. Network failures surface an error in this demo; a production client needs bounded retry and backoff. |
-| Cancellation and state | Disconnects remove server waiters. The demo uses a single instance with in-memory state, so restarts lose orders and horizontal scaling requires shared state and notification. |
+### Pros
 
-The mobile counters show waits sent, timeouts and updates. For a single order that stays unchanged through one timeout and then advances three times to Delivered, expect **4 waits sent, 1 timeout and 3 updates** if each advance completes a separate wait. In the backend logs, active waits should return to zero after delivery or cancellation.
+| Advantage | What it means |
+|---|---|
+| Near-real-time updates | A pending request completes when the server observes a new version, subject to network and processing latency. There is no fixed polling interval to wait through before receiving the change. |
+| Fewer idle requests | The server responds with a new snapshot on change or an empty response at the timeout. The demo uses a 25-second wait, substantially reducing unchanged requests. |
+| Broad compatibility | Uses ordinary HTTP/HTTPS requests and responses, which are supported by browsers, mobile clients and most network intermediaries. |
+| Simple client/server model | A version-aware wait endpoint can be added incrementally to an existing REST API. The client can continue using ordinary HTTP for create and advance commands. |
+
+### Cons
+
+| Disadvantage | What it means |
+|---|---|
+| Connection and resource pressure | Many active orders can require thousands of pending requests, sockets, cancellation registrations and waiter objects. The demo uses asynchronous waiting, so an idle request does not occupy a dedicated worker thread, but it still consumes resources. |
+| Timeout and reconnect churn | Client, proxy, CDN and load-balancer timeouts can end a held request early. Reopening the request adds HTTP overhead and can create a brief interval between successive waits. The server wait duration should fit within the shortest relevant timeout. |
+| Per-update HTTP overhead | Every update completes a request/response cycle. Frequent updates cause frequent new requests with routing, headers and potentially authentication overhead. Persistent streaming and WebSocket connections amortize that work across updates. |
+| Ordering and recovery | Clients need a cursor, version or sequence ID to recover from interruptions and handle duplicate or stale responses. The demo uses `afterVersion` and returns the current snapshot; a durable event history is needed when every intermediate change must be replayed. |
+| Limited directionality and fan-out | The pending request delivers server-to-client updates. Client commands use separate HTTP requests. Broadcasting across multiple server instances requires shared state and distributed notification or pub/sub routing. |
+
+### Idle request volume versus held connections
+
+Assuming an unchanged order, prompt responses and immediate renewal after each timeout, compare the configured two-second short polling and 25-second long polling intervals.
+
+| Metric | Short polling (2 seconds) | Long polling (25 seconds) |
+|---|---:|---:|
+| Requests per minute per unchanged order | 30 | About 2.4 |
+| Requests per second for 1,000 clients tracking one order each | 500 | About 40 |
+| Pending requests while orders are unchanged | Brief, subject to request duration | About 1,000 |
+| Update detection | Next poll | Pending wait completes on change |
+
+The long-polling demo produces approximately **92% fewer idle requests** under these assumptions. The connection and waiter resources remain allocated while the requests are pending. Updates and early disconnects increase the renewal rate.
+
+The mobile counters show waits sent, timeouts and updates. For a single order that stays unchanged through one timeout and then advances three times to Delivered, expect four waits sent, one timeout and three updates if each advance completes a separate wait. In the backend logs, active waits should return to zero after delivery or cancellation.
+
+Successful updates and timeouts trigger immediate renewal. Network failures surface an error in the mobile demo; a production client should add bounded retries and backoff.
+
+### When to use long polling
+
+- Moderate-frequency notifications and approval queues.
+- Background job updates that need prompt delivery with fewer idle requests.
+- Existing REST applications that need near-real-time server updates.
+- Environments where persistent streaming responses or WebSocket upgrades are unavailable but held HTTP requests are supported.
+
+For continuous one-way server updates, consider [Server-Sent Events](https://github.com/build-with-tayel/realtime-sse/blob/dev/README.md). For frequent two-way communication, consider [WebSockets](https://github.com/build-with-tayel/realtime-websockets/blob/dev/README.md).
 
 ## Infrastructure
 
