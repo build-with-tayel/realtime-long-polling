@@ -23,23 +23,8 @@ Follow the same order-tracking demo across eight techniques.
 
 The mobile app remembers the latest order version and sends it to the wait endpoint. The server holds a request while the version is unchanged, then returns the updated order as soon as it advances. After 25 seconds without a change, the server returns an empty `204 No Content`. The client opens another wait immediately in either case and stops at Delivered.
 
-```mermaid
-sequenceDiagram
-    participant App as Expo mobile app
-    participant API as .NET API
-    participant Admin as Demo operator
-    App->>API: POST /orders
-    API-->>App: Placed, version 0
-    App->>API: GET /orders/id/wait?afterVersion=0
-    Note over API: Hold request
-    Admin->>API: POST /orders/id/advance
-    API-->>Admin: Preparing, version 1
-    API-->>App: 200 Preparing, version 1
-    App->>API: GET /orders/id/wait?afterVersion=1
-    Note over API: No change for 25 seconds
-    API-->>App: 204 No Content
-    App->>API: GET /orders/id/wait?afterVersion=1
-```
+<img width="2427" height="1647" alt="image (1)" src="https://github.com/user-attachments/assets/d2d1a59f-4d99-4627-96f5-7a206a995acf" />
+
 
 ## Run the demo locally
 
